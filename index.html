@@ -74,6 +74,7 @@
         <option value="reversion">Reversión a la media (z-score 20)</option>
         <option value="tendencia">Tendencia EMA (pullback)</option>
         <option value="breakout">Breakout (máx/mín 20 velas)</option>
+        <option value="consenso">Consenso (3 de 5 estrategias de acuerdo)</option>
       </select>
     </label>
     <label>Mínimo de criterios
@@ -379,6 +380,29 @@ function marcasRuptura(cs, A) {
   return marcas;
 }
 
+// Consenso: cada estrategia da su dirección (o null); la entrada exige que al menos CONSENSO_MIN coincidan
+const CONSENSO_MIN = 3;
+function votosEstrategias(cs, v, A, alcista) {
+  const ult = v[v.length-1], P = ult.c;
+  const cerr = cs.map(c => c.c);
+  const r = {};
+  const e = rupturaEstructura(v, A);
+  r.estructura = e ? e.dir : null;
+  const mom = P - cerr[cerr.length - 11];
+  r.momentum = Math.abs(mom) >= A ? (mom > 0 ? 'compra' : 'venta') : null;
+  const w = cerr.slice(-20);
+  const media = w.reduce((a,b) => a + b, 0) / w.length;
+  const desv = Math.sqrt(w.reduce((a,b) => a + (b - media) ** 2, 0) / w.length) || 1;
+  const z = (P - media) / desv;
+  r.reversion = z < -2 ? 'compra' : z > 2 ? 'venta' : null;
+  const e50 = ema(cerr.slice(-120), 50);
+  r.tendencia = Math.abs(P - e50) <= 0.5 * A ? (alcista ? 'compra' : 'venta') : null;
+  const prev = cs.slice(-21, -1);
+  const mx = Math.max(...prev.map(c => c.h)), mn = Math.min(...prev.map(c => c.l));
+  r.breakout = P > mx ? 'compra' : P < mn ? 'venta' : null;
+  return r;
+}
+
 function analizar() {
   const cs = candles.slice(0,-1);
   const n = cs.length;
@@ -400,6 +424,12 @@ function analizar() {
   } else if (cfg.mode === 'estructura') {
     const r = rupturaEstructura(v, A);
     if (r) { dir = r.dir; zona = r.nivel; zonaOK = true; nivelToques = r.toques; }
+  } else if (cfg.mode === 'consenso') {
+    const votos = Object.values(votosEstrategias(cs, v, A, alcista));
+    if (votos.filter(x => x === 'compra').length >= CONSENSO_MIN) dir = 'compra';
+    else if (votos.filter(x => x === 'venta').length >= CONSENSO_MIN) dir = 'venta';
+    zona = ult.c;
+    zonaOK = dir !== null;
   } else {
     // Estrategias cuantitativas (ilustrativas, no backtesteadas: medir con el archivo)
     const P = ult.c, cerr = cs.map(c => c.c);
@@ -574,7 +604,7 @@ function pintarEstadisticas() {
     return;
   }
   const secciones = [
-    ['Modo', e => ({ fib:'Fibonacci', estructura:'Estructura', momentum:'Momentum', reversion:'Reversión a la media', tendencia:'Tendencia EMA', breakout:'Breakout 20' })[e.modo] || 'sin dato'],
+    ['Modo', e => ({ fib:'Fibonacci', estructura:'Estructura', momentum:'Momentum', reversion:'Reversión a la media', tendencia:'Tendencia EMA', breakout:'Breakout 20', consenso:'Consenso 3/5' })[e.modo] || 'sin dato'],
     ['Criterios', e => (e.score ?? '?') + '/5'],
     ['Dirección', e => e.dir === 'compra' ? 'Compra' : 'Venta'],
     ['Tendencia', e => e.aFavor === undefined ? 'sin dato' : (e.aFavor ? 'a favor' : 'en contra')]
