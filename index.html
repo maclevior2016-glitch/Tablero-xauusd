@@ -1,0 +1,944 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tablero XAUUSD · Archivo · Marcio Trading</title>
+<style>
+  :root { color-scheme: dark; --bg:#0d0f14; --card:#161a22; --line:#262c38; --txt:#e8e6e1; --mute:#8b92a0; --gold:#d4a84b; --buy:#2fbf71; --sell:#e05252; --warn:#e0a13a; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--txt); font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; padding: env(safe-area-inset-top,0px) 12px env(safe-area-inset-bottom,0px); font-size:14px; }
+  h1 { font-size:16px; margin:0; font-weight:600; }
+  h2 { font-size:13px; margin:0 0 8px; color:var(--mute); font-weight:600; text-transform:uppercase; letter-spacing:.05em; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; margin:10px 0; }
+  header { display:flex; justify-content:space-between; align-items:center; padding:10px 0; }
+  .precio { font-size:26px; font-weight:700; color:var(--gold); }
+  .cambio { font-size:12px; }
+  .up { color:var(--buy); } .down { color:var(--sell); }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .tabs { display:flex; gap:6px; }
+  button, select, input { font:inherit; color:var(--txt); background:#1d222c; border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
+  button { cursor:pointer; }
+  button.on { background:var(--gold); color:#111; border-color:var(--gold); font-weight:600; }
+  .btn-buy { background:var(--buy); color:#06160d; border:none; font-weight:600; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  label { font-size:12px; color:var(--mute); display:flex; flex-direction:column; gap:4px; }
+  canvas { touch-action: pan-y; width:100%; height:280px; display:block; border-radius:8px; background:#11151c; }
+  .estado { font-size:15px; font-weight:600; }
+  .crit { display:flex; justify-content:space-between; padding:6px 0; border-bottom:1px solid var(--line); font-size:13px; }
+  .crit:last-child { border-bottom:none; }
+  .ok { color:var(--buy); } .no { color:var(--sell); }
+  .entrada { border-left:4px solid; padding:10px; background:#1a1f28; border-radius:8px; margin-bottom:8px; }
+  .entrada.compra { border-color:var(--buy); } .entrada.venta { border-color:var(--sell); }
+  .entrada .meta { font-size:12px; color:var(--mute); margin:4px 0 0; }
+  .log { font-family: ui-monospace, Menlo, Consolas, monospace; font-size:12px; color:var(--mute); line-height:1.7; max-height:180px; overflow:auto; }
+  .hidden { display:none; }
+  .pill { font-size:11px; padding:2px 8px; border-radius:99px; background:#222835; color:var(--mute); }
+  .pill.up, .pill.ganada { color:var(--buy); }
+  .pill.down, .pill.perdida { color:var(--sell); }
+  .pill.abierta, .pill.gold { color:var(--gold); }
+  .pill.expirada { color:var(--mute); }
+  .entrada.expirada { border-color:var(--mute); opacity:.75; }
+  .entrada.abierta { border-color:var(--gold); }
+  .nota { font-size:12px; color:var(--mute); }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>XAUUSD · Marcio Trading</h1>
+    <div class="cambio" id="fuente">Cargando…</div>
+  </div>
+  <div style="text-align:right">
+    <div class="precio" id="precio">--</div>
+    <div class="cambio" id="cambio">--</div>
+  </div>
+</header>
+
+<div class="row tabs" style="margin-bottom:6px">
+  <button data-tf="5min">5m</button>
+  <button data-tf="15min" class="on">15m</button>
+  <button data-tf="1h">1h</button>
+  <button id="btnCfg" style="margin-left:auto">⚙︎ Config</button>
+</div>
+
+<div class="card hidden" id="panelCfg">
+  <h2>Configuración · Gestión de Riesgo</h2>
+  <div class="grid2">
+    <label>Modo de entrada
+      <select id="mode">
+        <option value="fib">Retroceso Fibonacci 0.618</option>
+        <option value="estructura">Ruptura de estructura</option>
+        <option value="momentum">Momentum (10 velas)</option>
+        <option value="reversion">Reversión a la media (z-score 20)</option>
+        <option value="tendencia">Tendencia EMA (pullback)</option>
+        <option value="breakout">Breakout (máx/mín 20 velas)</option>
+      </select>
+    </label>
+    <label>Mínimo de criterios
+      <select id="minScore">
+        <option value="3">3 de 5</option>
+        <option value="4" selected>4 de 5</option>
+        <option value="5">5 de 5</option>
+      </select>
+    </label>
+    <label>Balance de cuenta (USD)
+      <input type="number" id="balance" value="1000">
+    </label>
+    <label>Modo de riesgo
+      <select id="riskMode">
+        <option value="usd" selected>Fijo en USD (~$10)</option>
+        <option value="pct">Porcentaje (%)</option>
+      </select>
+    </label>
+    <label>Riesgo (USD o %)
+      <input type="number" id="risk" value="10" step="0.25">
+    </label>
+    <label>Ratio Riesgo / Beneficio
+      <select id="rr">
+        <option value="2">1:2</option>
+        <option value="3" selected>1:3 (Marcio Trading)</option>
+        <option value="4">1:4</option>
+      </select>
+    </label>
+    <label>Modo de stop
+      <select id="stopMode">
+        <option value="usd" selected>Fijo en USD</option>
+        <option value="atr">1.5 ATR (variable)</option>
+      </select>
+    </label>
+    <label>Stop fijo (USD)
+      <input type="number" id="stopUSD" value="10" step="0.5">
+    </label>
+    <label>Sesiones activas (Hora HN)
+      <select id="sessionFilter">
+        <option value="ny_asia" selected>NY + Asia (sin rollover)</option>
+        <option value="ny">Solo Nueva York (06-15 HN)</option>
+        <option value="asia">Solo Asia (17-01 HN)</option>
+      </select>
+    </label>
+    <label>Máx. entradas por sesión
+      <select id="maxDaily">
+        <option value="2">2 entradas / 5 SL máx.</option>
+        <option value="3">3 entradas / 5 SL máx.</option>
+        <option value="5" selected>5 entradas / 5 SL máx.</option>
+      </select>
+    </label>
+  </div>
+  <label style="margin-top:8px">API key de Twelve Data (vacío = modo demo)
+    <input type="text" id="apikey" placeholder="pega tu API key">
+  </label>
+  <label class="row" style="margin-top:10px;flex-direction:row;color:var(--txt)">
+    <input type="checkbox" id="news" style="width:18px;height:18px"> Hay noticia de alto impacto hoy (bloquea entradas)
+  </label>
+  <label class="row" style="margin-top:10px;flex-direction:row;color:var(--txt)">
+    <input type="checkbox" id="chkFondo" style="width:18px;height:18px"> Fondo animado (gasta más batería)
+  </label>
+  <div class="row" style="margin-top:10px">
+    <button class="btn-buy" id="guardar">Guardar y actualizar</button>
+  </div>
+</div>
+
+<div class="card">
+  <div style="position:relative;background:#11151c;border-radius:8px">
+    <canvas id="fondo" style="position:absolute;left:0;top:0;width:100%;height:280px;border-radius:8px;display:block"></canvas>
+    <canvas id="chart" style="position:relative;background:transparent"></canvas>
+  </div>
+  <div class="nota" style="margin-top:6px">Modo estructura: ▲ relleno = ruptura (cierre al otro lado) · △ hueco = rechazo (mecha y cierre del mismo lado) · banda dorada = zona del nivel</div>
+  <div class="row" style="margin-top:8px;justify-content:space-between">
+    <span class="pill" id="zonaTxt">zona: --</span>
+    <span class="pill" id="sesionTxt">sesión: --</span>
+    <span class="pill" id="cupoTxt">hoy: 0/2</span>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Estado del mercado</h2>
+  <div class="estado" id="estado">Analizando…</div>
+  <div style="margin-top:8px" id="criterios"></div>
+  <div class="nota" style="margin-top:8px" id="proxima"></div>
+</div>
+
+<div class="card">
+  <h2>Archivo de entradas</h2>
+  <div class="row" id="resumen" style="margin-bottom:10px"></div>
+  <div id="estadisticas" style="margin-bottom:12px"></div>
+  <div id="archivo"></div>
+  <div class="row" style="margin-top:8px">
+    <button onclick="exportarCSV()">Exportar CSV</button>
+    <button onclick="borrarArchivo()" style="margin-left:auto">Borrar archivo</button>
+  </div>
+  <div class="nota" style="margin-top:8px" id="reglas"></div>
+</div>
+
+<div class="card">
+  <h2>Log del filtro</h2>
+  <div class="log" id="log"></div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const DUR = { '5min':5, '15min':15, '1h':60 };
+const EXPIRA_VELAS = 24;
+const DEFAULTS = {
+  tf:'15min', mode:'fib', minScore:4, balance:1000,
+  riskMode:'usd', risk:10, rr:3, sessionFilter:'ny_asia',
+  maxDaily:5, news:false, apikey:'', stopMode:'usd', stopUSD:10, fondo:true
+};
+let cfg = Object.assign({}, DEFAULTS);
+try { cfg = Object.assign(cfg, JSON.parse(localStorage.getItem('tablero_cfg') || '{}')); } catch(e) {}
+
+let candles = [];
+let demo = null;
+let archivo = [];
+let lastResult = null;
+let lastEvalKey = '';
+let desp = 0;      // velas desplazadas hacia atrás (0 = última vela)
+let pxShown = null, animId = null, escala = null;
+let arrastre = null;
+
+const ms = t => Date.parse(t.replace(' ','T') + 'Z');
+const fmt = (n, d=2) => Number(n).toFixed(d);
+const dateHN = t => new Date(ms(t) - 6*3600e3);
+const horaHN = t => {
+  const d = dateHN(t);
+  return String(d.getUTCHours()).padStart(2,'0') + ':' + String(d.getUTCMinutes()).padStart(2,'0');
+};
+const fechaHN = t => dateHN(t).toISOString().slice(5,10);
+const diaCompletoHN = t => dateHN(t).toISOString().slice(0,10);
+
+function ema(arr, p) {
+  const k = 2/(p+1); let e = arr[0];
+  for (let i=1;i<arr.length;i++) e = arr[i]*k + e*(1-k);
+  return e;
+}
+function atr(cs, p=14) {
+  const trs = cs.slice(1).map((c,i)=>Math.max(c.h-c.l, Math.abs(c.h-cs[i].c), Math.abs(c.l-cs[i].c)));
+  const u = trs.slice(-p);
+  return u.reduce((a,b)=>a+b,0)/u.length;
+}
+
+/* ---------- Reglas de Sesiones HN y Límites Diarios ---------- */
+function evaluarHorarioHN(t) {
+  const d = dateHN(t);
+  const dia = d.getUTCDay(); // 0=Dom, 5=Vie, 6=Sab
+  const hora = d.getUTCHours();
+
+  // Cierre semanal: Viernes >= 16:00 HN, todo el sábado y domingo antes de las 17:00 HN
+  if (dia === 6 || (dia === 5 && hora >= 16) || (dia === 0 && hora < 17)) {
+    return { activa: false, nombre: 'Cierre semanal (Vie ≥16:00 HN)', bloqueoViernes: true };
+  }
+
+  const enNY = hora >= 6 && hora < 15;
+  const enAsia = hora >= 17 || hora < 1;
+
+  if (cfg.sessionFilter === 'ny') {
+    return { activa: enNY, nombre: enNY ? 'Nueva York' : 'Fuera de NY', bloqueoViernes: false };
+  }
+  if (cfg.sessionFilter === 'asia') {
+    return { activa: enAsia, nombre: enAsia ? 'Asia' : 'Fuera de Asia', bloqueoViernes: false };
+  }
+  if (enNY) return { activa: true, nombre: 'Nueva York', bloqueoViernes: false };
+  if (enAsia) return { activa: true, nombre: 'Asia', bloqueoViernes: false };
+  return { activa: false, nombre: 'Rollover / Baja liquidez', bloqueoViernes: false };
+}
+
+// Clave de sesión en hora Honduras: NY (06-15) o Asia (17-01, usa la fecha en que empieza)
+function sesionDeVela(t) {
+  const d = dateHN(t);
+  const h = d.getUTCHours();
+  if (h >= 6 && h < 15) return d.toISOString().slice(0,10) + '-NY';
+  if (h >= 17) return d.toISOString().slice(0,10) + '-Asia';
+  if (h < 1) return new Date(d.getTime() - 86400e3).toISOString().slice(0,10) + '-Asia';
+  return null;
+}
+
+function estadoDiarioHN(t) {
+  const sesion = sesionDeVela(t);
+  if (!sesion) return { total: 0, perdidas: 0, bloqueado: false, motivo: '' };
+  const delDia = archivo.filter(e => sesionDeVela(e.creada) === sesion);
+  const perdidas = delDia.filter(e => e.estado === 'perdida').length;
+  const bloqueado = perdidas >= 5 || delDia.length >= cfg.maxDaily;
+  let motivo = '';
+  if (perdidas >= 5) motivo = 'Stop de sesión (5 pérdidas en esta sesión)';
+  else if (delDia.length >= cfg.maxDaily) motivo = `Máximo de sesión alcanzado (${delDia.length}/${cfg.maxDaily} entradas)`;
+  return { total: delDia.length, perdidas, bloqueado, motivo };
+}
+
+/* ---------- Archivo persistente (separado para demo y real) ---------- */
+const claveArchivo = () => demo ? 'tablero_archivo_demo' : 'tablero_archivo';
+function cargarArchivo() {
+  try { archivo = JSON.parse(localStorage.getItem(claveArchivo()) || '[]'); } catch(e) { archivo = []; }
+}
+function guardarArchivo() {
+  try { localStorage.setItem(claveArchivo(), JSON.stringify(archivo)); } catch(e) {}
+}
+
+/* ---------- Datos ---------- */
+function demoCandles(n=200) {
+  let p = 2650, out = [], t = Date.now() - n*DUR[cfg.tf]*60000;
+  for (let i=0;i<n;i++) {
+    const o = p, c = o + (Math.random()-0.5)*6, h = Math.max(o,c)+Math.random()*2, l = Math.min(o,c)-Math.random()*2;
+    out.push({ t: new Date(t).toISOString().slice(0,19).replace('T',' '), o, h, l, c });
+    p = c; t += DUR[cfg.tf]*60000;
+  }
+  return out;
+}
+
+let ultimaCarga = 0;
+async function cargarDatos() {
+  // Evita consultas repetidas: como máximo una cada 60 s (cuida el cupo de 800/día)
+  if (cfg.apikey && Date.now() - ultimaCarga < 60000) return;
+  ultimaCarga = Date.now();
+  const esDemo = !cfg.apikey;
+  if (esDemo !== demo) { demo = esDemo; cargarArchivo(); }
+
+  if (esDemo) {
+    if (candles.length === 0) candles = demoCandles();
+    else {
+      const last = candles[candles.length-1];
+      const dur = DUR[cfg.tf]*60000;
+      if (Date.now() >= ms(last.t) + dur) {
+        const c = last.c + (Math.random()-0.5)*4;
+        candles.push({ t: new Date(ms(last.t)+dur).toISOString().slice(0,19).replace('T',' '), o:last.c, h:Math.max(last.c,c)+1, l:Math.min(last.c,c)-1, c });
+        candles.shift();
+      } else {
+        last.c += (Math.random()-0.5)*2; last.h = Math.max(last.h,last.c); last.l = Math.min(last.l,last.c);
+      }
+    }
+    $('fuente').textContent = 'MODO DEMO · sin datos reales';
+  } else {
+    try {
+      const url = `https://api.twelvedata.com/time_series?symbol=XAU/USD&interval=${cfg.tf}&outputsize=200&apikey=${encodeURIComponent(cfg.apikey)}`;
+      const r = await fetch(url);
+      const j = await r.json();
+      if (j.status === 'error' || !j.values) throw new Error(j.message || 'sin datos');
+      candles = j.values.map(v=>({t:v.datetime,o:+v.open,h:+v.high,l:+v.low,c:+v.close})).reverse();
+      $('fuente').textContent = 'Twelve Data · ' + cfg.tf + ' · ' + horaHN(candles[candles.length-1].t) + ' HN';
+    } catch(e) {
+      $('fuente').textContent = 'Error: ' + e.message;
+      return;
+    }
+  }
+  analizar();
+  animarPrecio(candles[candles.length-1].c);
+  pintarArchivo();
+}
+
+/* ---------- Análisis: solo velas cerradas ---------- */
+const TOQUES_MIN = 2;
+
+function swingsConfirmados(v) {
+  const out = [];
+  for (let i = 3; i < v.length - 3; i++) {
+    const c = v[i];
+    const vecinos = [...v.slice(i-3, i), ...v.slice(i+1, i+4)];
+    if (vecinos.every(x => c.h > x.h)) out.push({ idx:i, p:c.h, tipo:'resistencia' });
+    if (vecinos.every(x => c.l < x.l)) out.push({ idx:i, p:c.l, tipo:'soporte' });
+  }
+  return out;
+}
+
+function rupturaEstructura(v, A) {
+  const ult = v[v.length-1], prev = v[v.length-2];
+  const previas = v.slice(0, -1);
+  let mejor = null;
+  swingsConfirmados(v).forEach(s => {
+    const toques = previas.filter((c,j) => j !== s.idx && c.h >= s.p - 0.3*A && c.l <= s.p + 0.3*A).length;
+    const redondo = Math.abs(s.p - Math.round(s.p/25)*25) <= 0.3*A;
+    if (toques < TOQUES_MIN && !redondo) return;
+    const sobre = prev.c > s.p;
+    let dir = null;
+    if (sobre && ult.c < s.p && prev.c >= s.p) dir = 'venta';
+    else if (!sobre && ult.c > s.p && prev.c <= s.p) dir = 'compra';
+    if (!dir) return;
+    if (!mejor || toques > mejor.toques) mejor = { dir, nivel: s.p, toques };
+  });
+  return mejor;
+}
+
+function marcasRuptura(cs, A) {
+  const marcas = [];
+  const sw = swingsConfirmados(cs);
+  for (let k = 5; k < cs.length; k++) {
+    const c = cs[k], p = cs[k-1];
+    for (const s of sw) {
+      if (s.idx > k - 4) continue;
+      const toques = cs.slice(0,k).filter((x,j) => j !== s.idx && x.h >= s.p - 0.3*A && x.l <= s.p + 0.3*A).length;
+      const redondo = Math.abs(s.p - Math.round(s.p/25)*25) <= 0.3*A;
+      if (toques < TOQUES_MIN && !redondo) continue;
+      // Si la vela previa cerró arriba del nivel, hoy actúa como soporte; si no, como resistencia
+      const sobre = p.c > s.p;
+      const rompe = sobre ? (c.c < s.p && p.c >= s.p) : (c.c > s.p && p.c <= s.p);
+      const rechaza = sobre ? (c.l < s.p && c.c > s.p && p.c > s.p) : (c.h > s.p && c.c < s.p && p.c < s.p);
+      if (rompe) { marcas.push({ k, tipo: 'ruptura', dir: sobre ? 'venta' : 'compra', nivel: s.p }); break; }
+      if (rechaza) { marcas.push({ k, tipo: 'rechazo', dir: sobre ? 'compra' : 'venta', nivel: s.p }); break; }
+    }
+  }
+  return marcas;
+}
+
+function analizar() {
+  const cs = candles.slice(0,-1);
+  const n = cs.length;
+  const ult = cs[n-1];
+  const precio = candles[candles.length-1].c;
+  const closes = cs.map(c=>c.c);
+  const alcista = ema(closes.slice(-60),20) > ema(closes.slice(-120),50);
+  const A = atr(cs);
+  const v = cs.slice(-100);
+  const hi = Math.max(...v.map(c=>c.h)), lo = Math.min(...v.map(c=>c.l)), rango = hi - lo;
+  const pas = cs.slice(-30,-3);
+  const sh = Math.max(...pas.map(c=>c.h)), sl = Math.min(...pas.map(c=>c.l));
+
+  let dir = null, zona = null, zonaOK = false, nivelToques = null;
+  if (cfg.mode === 'fib') {
+    dir = alcista ? 'compra' : 'venta';
+    zona = alcista ? hi - 0.618*rango : lo + 0.618*rango;
+    zonaOK = Math.abs(ult.c - zona) <= 0.2*A;
+  } else if (cfg.mode === 'estructura') {
+    const r = rupturaEstructura(v, A);
+    if (r) { dir = r.dir; zona = r.nivel; zonaOK = true; nivelToques = r.toques; }
+  } else {
+    // Estrategias cuantitativas (ilustrativas, no backtesteadas: medir con el archivo)
+    const P = ult.c, cerr = cs.map(c => c.c);
+    if (cfg.mode === 'momentum') {
+      const mom = P - cerr[cerr.length - 11];           // cambio en las últimas 10 velas
+      dir = mom > 0 ? 'compra' : 'venta';
+      zona = P;
+      zonaOK = Math.abs(mom) >= A;                       // movimiento de al menos 1 ATR
+    } else if (cfg.mode === 'reversion') {
+      const w = cerr.slice(-20);
+      const media = w.reduce((a, b) => a + b, 0) / w.length;
+      const desv = Math.sqrt(w.reduce((a, b) => a + (b - media) ** 2, 0) / w.length) || 1;
+      const z = (P - media) / desv;
+      dir = z < -2 ? 'compra' : z > 2 ? 'venta' : null;  // estirado abajo: compra; arriba: venta
+      zona = media;
+      zonaOK = dir !== null;
+    } else if (cfg.mode === 'tendencia') {
+      const e50 = ema(cerr.slice(-120), 50);
+      dir = alcista ? 'compra' : 'venta';
+      zona = e50;
+      zonaOK = Math.abs(P - e50) <= 0.5 * A;             // retroceso cerca de la EMA 50
+    } else if (cfg.mode === 'breakout') {
+      const prev = cs.slice(-21, -1);
+      const mx = Math.max(...prev.map(c => c.h)), mn = Math.min(...prev.map(c => c.l));
+      if (P > mx) { dir = 'compra'; zona = mx; }
+      else if (P < mn) { dir = 'venta'; zona = mn; }
+      zonaOK = dir !== null;
+    }
+  }
+
+  const velaOK = !!dir && (dir==='compra' ? ult.c > ult.o : ult.c < ult.o) && Math.abs(ult.c-ult.o)/((ult.h-ult.l)||1) > 0.5;
+  const redondo = Math.round(ult.c/25)*25;
+  const nivelOK = Math.abs(ult.c-redondo) <= 0.3*A || Math.abs(ult.c-sh) <= 0.3*A || Math.abs(ult.c-sl) <= 0.3*A;
+  
+  const horario = evaluarHorarioHN(ult.t);
+  const diario = estadoDiarioHN(ult.t);
+  const enSesion = horario.activa;
+
+  const criterios = [
+    { n:'Tendencia a favor', ok: !!dir && ((dir==='compra') === alcista) },
+    { n:'Precio en zona clave', ok: zonaOK },
+    { n:'Vela de confirmación', ok: velaOK },
+    { n:'Nivel clave cercano', ok: nivelOK },
+    { n:`Sesión (${horario.nombre}) y sin noticias`, ok: enSesion && !cfg.news }
+  ];
+  const score = criterios.filter(c=>c.ok).length;
+  const bloqueada = cfg.news || horario.bloqueoViernes || diario.bloqueado;
+  const activa = !!dir && score >= cfg.minScore && !bloqueada;
+
+  lastResult = { precio, ult, A, dir, zona, score, criterios, activa, horario, diario, bloqueada, alcista, nivelToques, t: ult.t };
+  pintarEstado();
+  revisarAbiertas();
+
+  if (ult.t !== lastEvalKey) {
+    lastEvalKey = ult.t;
+    if (activa) archivar();
+    registrarLog(activa ? `ENTRADA ${dir} · ${score}/5 · R:R 1:${cfg.rr}` : motivoDescarte());
+  }
+}
+
+function motivoDescarte() {
+  const r = lastResult;
+  if (cfg.news) return 'bloqueada por noticia';
+  if (r.horario.bloqueoViernes) return 'bloqueada: cierre semanal (Vie ≥16:00 HN)';
+  if (r.diario.bloqueado) return `bloqueada: ${r.diario.motivo.toLowerCase()}`;
+  if (!r.dir) return 'sin señal';
+  const falta = r.criterios.filter(c=>!c.ok).map(c=>c.n.toLowerCase());
+  return `descartada ${r.score}/5 · falta: ${falta.slice(0,2).join(', ') || 'nada'}`;
+}
+
+/* ---------- Archivo: alta y seguimiento (R:R 1:3 y Lotaje mín 0.01) ---------- */
+// ---------- Alertas de entrada nueva (vibración, pitido y aviso en pantalla) ----------
+let audioCtx = null;
+function desbloquearAudio() {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+  } catch(e) {}
+}
+document.addEventListener('touchstart', desbloquearAudio, { once: true, passive: true });
+document.addEventListener('click', desbloquearAudio, { once: true });
+
+function pitido() {
+  if (!audioCtx) return;
+  const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+  o.frequency.value = 880; g.gain.value = 0.2;
+  o.connect(g); g.connect(audioCtx.destination);
+  o.start(); o.stop(audioCtx.currentTime + 0.6);
+}
+
+function alertarEntrada(e) {
+  if (navigator.vibrate) navigator.vibrate([300, 150, 300]);
+  pitido();
+  const av = document.createElement('div');
+  av.textContent = `${e.dir === 'compra' ? '▲ COMPRA' : '▼ VENTA'} · ${e.modo || ''} · entrada ${fmt(e.precio)}`;
+  av.style.cssText = 'position:fixed;top:12px;left:12px;right:12px;padding:12px;border-radius:10px;background:#d4a84b;color:#111;font-weight:700;text-align:center;z-index:99';
+  document.body.appendChild(av);
+  setTimeout(() => av.remove(), 8000);
+}
+
+function archivar() {
+  const r = lastResult;
+  const id = r.t + '|' + r.dir + '|' + cfg.tf;
+  if (archivo.some(e=>e.id===id)) return;
+  const s = r.dir === 'compra' ? 1 : -1;
+  const dist = cfg.stopMode === 'usd' ? cfg.stopUSD : 1.5 * r.A, p = r.ult.c;
+  const riesgoUSD = cfg.riskMode === 'usd' ? cfg.risk : (cfg.balance * cfg.risk / 100);
+  const lotesCalc = riesgoUSD / (dist * 100);
+  const lotes = Math.max(0.01, Number(lotesCalc.toFixed(2)));
+  const riesgoReal = lotes * dist * 100;
+
+  archivo.unshift({
+    id, tf: cfg.tf, dir: r.dir, creada: r.t, score: r.score,
+    modo: cfg.mode, aFavor: r.criterios[0].ok, nivelToques: r.nivelToques,
+    precio: p,
+    sl: p - s * dist,
+    tp1: p + s * cfg.rr * dist,
+    tp2: p + s * (cfg.rr + 1) * dist,
+    rr: cfg.rr,
+    lotes,
+    riesgoUSD: riesgoReal,
+    estado: 'abierta', resuelta: null
+  });
+  alertarEntrada(archivo[0]);
+  guardarArchivo();
+  pintarArchivo();
+}
+
+function revisarAbiertas() {
+  const cs = candles;   // incluye la vela en formación: el stop se toca en cuanto el precio lo alcanza
+  let cambio = false;
+  archivo.forEach(e => {
+    if (e.estado !== 'abierta' || e.tf !== cfg.tf) return;
+    const nuevas = cs.filter(c => ms(c.t) > ms(e.creada));
+    for (const c of nuevas) {
+      const tocaSL = e.dir === 'compra' ? c.l <= e.sl : c.h >= e.sl;
+      const tocaTP = e.dir === 'compra' ? c.h >= e.tp1 : c.l <= e.tp1;
+      if (tocaSL) { e.estado = 'perdida'; e.resuelta = c.t; cambio = true; break; }
+      if (tocaTP) { e.estado = 'ganada';  e.resuelta = c.t; cambio = true; break; }
+    }
+    if (e.estado === 'abierta' && nuevas.length >= EXPIRA_VELAS) {
+      e.estado = 'expirada'; e.resuelta = cs[cs.length-1].t; cambio = true;
+    }
+  });
+  if (cambio) { guardarArchivo(); pintarArchivo(); }
+}
+
+function pintarArchivo() {
+  pintarEstadisticas();
+  const cont = s => archivo.filter(e=>e.estado===s).length;
+  const g = cont('ganada'), p = cont('perdida'), a = cont('abierta'), x = cont('expirada');
+  const dec = g + p;
+  $('resumen').innerHTML =
+    `<span class="pill">total ${archivo.length}</span>
+     <span class="pill ganada">ganadas ${g}</span>
+     <span class="pill perdida">perdidas ${p}</span>
+     <span class="pill abierta">abiertas ${a}</span>
+     <span class="pill expirada">expiradas ${x}</span>
+     <span class="pill gold">acierto ${dec ? fmt(g/dec*100,0) : '--'}%</span>`;
+  $('archivo').innerHTML = archivo.length ? archivo.map(e => `
+    <div class="entrada ${e.dir} ${e.estado}">
+      <div><b>${e.dir==='compra'?'COMPRA':'VENTA'}</b> · ${fechaHN(e.creada)} ${horaHN(e.creada)} HN · ${e.tf} · ${e.score}/5 · <span class="pill ${e.estado}">${e.estado}</span></div>
+      <div class="meta">Entrada ${fmt(e.precio)} · SL ${fmt(e.sl)} · TP (1:${e.rr||3}) ${fmt(e.tp1)} · ${fmt(e.lotes,2)} lotes (~$${fmt(e.riesgoUSD||10,1)} riesgo)${e.resuelta ? `<br>Resuelta: ${fechaHN(e.resuelta)} ${horaHN(e.resuelta)} HN` : ''}</div>
+    </div>`).join('')
+    : '<div class="cambio" style="color:var(--mute)">Todavía no hay entradas archivadas.</div>';
+}
+
+function pintarEstadisticas() {
+  const res = archivo.filter(e => e.estado === 'ganada' || e.estado === 'perdida');
+  if (!res.length) {
+    $('estadisticas').innerHTML = '<div class="nota">Las estadísticas aparecen cuando haya entradas resueltas.</div>';
+    return;
+  }
+  const secciones = [
+    ['Modo', e => ({ fib:'Fibonacci', estructura:'Estructura', momentum:'Momentum', reversion:'Reversión a la media', tendencia:'Tendencia EMA', breakout:'Breakout 20' })[e.modo] || 'sin dato'],
+    ['Criterios', e => (e.score ?? '?') + '/5'],
+    ['Dirección', e => e.dir === 'compra' ? 'Compra' : 'Venta'],
+    ['Tendencia', e => e.aFavor === undefined ? 'sin dato' : (e.aFavor ? 'a favor' : 'en contra')]
+  ];
+  $('estadisticas').innerHTML = '<div class="nota" style="margin-bottom:8px">Muestra pequeña: úsalo como pista, no como conclusión.</div>' +
+    secciones.map(([titulo, fn]) => {
+      const mapa = {};
+      res.forEach(e => {
+        const k = fn(e);
+        mapa[k] = mapa[k] || { g:0, n:0 };
+        mapa[k].n++;
+        if (e.estado === 'ganada') mapa[k].g++;
+      });
+      const filas = Object.entries(mapa).map(([k,v]) =>
+        `<div class="crit"><span>${k}</span><span>${v.g}/${v.n} · ${fmt(v.g/v.n*100,0)}%</span></div>`
+      ).join('');
+      return `<div style="margin-bottom:10px"><div class="nota" style="margin-bottom:4px">${titulo}</div>${filas}</div>`;
+    }).join('');
+}
+
+function exportarCSV() {
+  const cab = 'fecha_HN,hora_HN,tf,modo,dir,score,a_favor,rr,entrada,sl,tp1,tp2,lotes,riesgo_usd,estado,resuelta_HN';
+  const filas = archivo.map(e => [
+    fechaHN(e.creada), horaHN(e.creada), e.tf, e.modo || 'sin dato', e.dir, e.score,
+    e.aFavor === undefined ? 'sin dato' : (e.aFavor ? 'si' : 'no'), e.rr ? '1:' + e.rr : 'sin dato',
+    fmt(e.precio), fmt(e.sl), fmt(e.tp1), fmt(e.tp2), fmt(e.lotes,2), fmt(e.riesgoUSD||10,2), e.estado,
+    e.resuelta ? fechaHN(e.resuelta) + ' ' + horaHN(e.resuelta) : ''
+  ].join(','));
+  const blob = new Blob([[cab, ...filas].join('\n')], { type:'text/csv' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = 'entradas_xauusd.csv'; a.click();
+}
+
+function borrarArchivo() {
+  if (confirm('¿Borrar todo el archivo de entradas?')) {
+    archivo = []; guardarArchivo(); pintarArchivo();
+  }
+}
+
+/* ---------- Pintado ---------- */
+function pintarEstado() {
+  const r = lastResult;
+  $('precio').textContent = fmt(r.precio);
+  const prev = candles[candles.length-2].c;
+  const d = r.precio - prev;
+  $('cambio').textContent = (d>=0?'+':'') + fmt(d) + ' (' + fmt(d/prev*100) + '%)';
+  $('cambio').className = 'cambio ' + (d>=0?'up':'down');
+  $('zonaTxt').textContent = 'zona: ' + (r.zona ? fmt(r.zona) : '--');
+  $('sesionTxt').textContent = 'sesión: ' + r.horario.nombre;
+  $('sesionTxt').className = 'pill ' + (r.horario.activa ? 'up' : '');
+  $('cupoTxt').textContent = `hoy: ${r.diario.total}/${cfg.maxDaily} (${r.diario.perdidas} SL)`;
+  $('cupoTxt').className = 'pill ' + (r.diario.bloqueado ? 'down' : 'gold');
+
+  let estado;
+  if (cfg.news) estado = '⛔ Bloqueado por noticia de alto impacto';
+  else if (r.horario.bloqueoViernes) estado = '⛔ Cierre semanal (Viernes ≥ 16:00 HN)';
+  else if (r.diario.bloqueado) estado = '⛔ ' + r.diario.motivo;
+  else if (r.activa) estado = '✅ Entrada ' + (r.dir==='compra'?'de COMPRA':'de VENTA') + ` archivada (1:${cfg.rr})`;
+  else if (r.dir) estado = '⏳ Señal ' + r.dir + ' en espera (' + r.score + '/5)';
+  else estado = '👀 Sin señal, esperando';
+  $('estado').textContent = estado;
+  $('reglas').textContent = `Reglas activas: R:R 1:${cfg.rr} · Stop ${cfg.stopMode === 'usd' ? '$' + cfg.stopUSD : '1.5 ATR'} · Lotaje mín. 0.01 · Máx. ${cfg.maxDaily} entradas por sesión y pausa tras 5 pérdidas en la sesión · Bloqueo viernes ≥ 16:00 HN.`;
+
+  const dur = DUR[cfg.tf] * 60000;
+  $('proxima').textContent = 'Próxima evaluación al cierre de vela: ' + horaHN(new Date(ms(r.ult.t) + 2*dur).toISOString().slice(0,19).replace('T',' ')) + ' HN';
+
+  $('criterios').innerHTML = r.criterios.map(c =>
+    `<div class="crit"><span>${c.n}</span><span class="${c.ok?'ok':'no'}">${c.ok?'✔':'✘'}</span></div>`
+  ).join('');
+}
+
+function registrarLog(motivo) {
+  const div = $('log');
+  div.innerHTML = `<div>${horaHN(lastResult.t)} · ${motivo}</div>` + div.innerHTML;
+}
+
+function dibujar() {
+  const cv = $('chart'), ctx = cv.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  cv.width = cv.clientWidth * dpr; cv.height = cv.clientHeight * dpr;
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  const W = cv.clientWidth, H = cv.clientHeight;
+  ctx.clearRect(0,0,W,H);
+  const r = lastResult; if (!r) return;
+
+  const nVis = nVisible();
+  const fin = candles.length - desp;
+  const ini = Math.max(0, fin - nVis);
+  const vis = candles.slice(ini, fin);
+  let min = Math.min(...vis.map(c=>c.l)), max = Math.max(...vis.map(c=>c.h));
+  const abierta = archivo.find(e => e.estado === 'abierta' && e.tf === cfg.tf);
+  const extras = [r.zona, abierta && abierta.sl, abierta && abierta.tp1].filter(Boolean);
+  extras.forEach(v => { min = Math.min(min,v); max = Math.max(max,v); });
+  const pad = (max-min)*0.05; min -= pad; max += pad;
+  escala = { min, max, H };
+  const y = p => H - (p-min)/(max-min)*H;
+  const PW = W - 100;               // franja derecha reservada para etiquetas de precio
+  const w = PW / vis.length;
+
+  const linea = (p, color, dash) => {
+    ctx.strokeStyle = color; ctx.setLineDash(dash||[]); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(0,y(p)); ctx.lineTo(W,y(p)); ctx.stroke(); ctx.setLineDash([]);
+  };
+  if (r.zona && cfg.mode === 'fib') linea(r.zona, '#d4a84b', [4,4]);
+  if (abierta) { linea(abierta.sl,'#e05252',[2,3]); linea(abierta.tp1,'#2fbf71',[2,3]); }
+
+  vis.forEach((c,i) => {
+    const x = i*w + w/2, up = c.c >= c.o;
+    ctx.strokeStyle = up ? '#2fbf71' : '#e05252';
+    ctx.fillStyle = ctx.strokeStyle;
+    ctx.beginPath(); ctx.moveTo(x,y(c.h)); ctx.lineTo(x,y(c.l)); ctx.stroke();
+    const top = y(Math.max(c.o,c.c)), bot = y(Math.min(c.o,c.c));
+    ctx.fillRect(x - w*0.3, top, w*0.6, Math.max(1, bot-top));
+  });
+
+  if (cfg.mode === 'estructura') {
+    const win = candles.slice(0,-1).slice(-100);
+    const off = candles.length - 1 - win.length;
+    const start = ini;
+    const A = atr(win);
+    const etiquetas = [];
+    marcasMostrar(win, A).forEach(m => {
+      const idx = off + m.k;
+      if (idx < start || idx >= fin) return;
+      const c = candles[idx];
+      const x = (idx - start)*w + w/2;
+      const color = m.dir === 'compra' ? '#2fbf71' : '#e05252';
+      const yHi = y(m.nivel + 0.2*A), yLo = y(m.nivel - 0.2*A);
+      const zonaColor = '#d4a84b';
+      ctx.fillStyle = zonaColor; ctx.globalAlpha = 0.14;
+      ctx.fillRect(x, yHi, W - x, yLo - yHi);
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = zonaColor; ctx.lineWidth = 1;
+      ctx.setLineDash([2,3]);
+      ctx.beginPath(); ctx.moveTo(x, y(m.nivel)); ctx.lineTo(W, y(m.nivel)); ctx.stroke();
+      ctx.setLineDash([]);
+      const up = m.dir === 'compra';
+      const base = up ? y(c.l) + 10 : y(c.h) - 10;
+      const apex = up ? base - 8 : base + 8;
+      ctx.beginPath();
+      ctx.moveTo(x, apex); ctx.lineTo(x - 6, base); ctx.lineTo(x + 6, base); ctx.closePath();
+      if (m.tipo === 'ruptura') { ctx.fillStyle = color; ctx.fill(); }
+      else { ctx.strokeStyle = color; ctx.lineWidth = 1.5; ctx.stroke(); }
+      ctx.fillStyle = color; ctx.font = '10px system-ui'; ctx.textAlign = 'center';
+      ctx.fillText(m.tipo === 'ruptura' ? 'R' : 'Rch', x, up ? base + 12 : base - 4);
+      etiquetas.push({ txt: (m.tipo === 'ruptura' ? 'R ' : 'Rch ') + fmt(m.nivel), yy: y(m.nivel) - 4, color });
+      if (idx === candles.length - 2) {
+        ctx.fillStyle = color; ctx.globalAlpha = 0.08;
+        ctx.fillRect(x - w/2, 0, w, H);
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = color; ctx.lineWidth = 1;
+        ctx.strokeRect(x - w/2, 0, w, H);
+        ctx.font = 'bold 11px system-ui'; ctx.fillStyle = color; ctx.textAlign = 'center';
+        ctx.textAlign = 'left';
+        ctx.fillText((up ? '▲ COMPRAR' : '▼ VENDER') + ' al cierre H1', 6, 14);
+      }
+    });
+    // separar etiquetas de precio que quedan muy juntas
+    const pend = nivelesPendientes(win, A, win[win.length-1].c);
+    const recientes = marcasMostrar(win, A);
+    [pend.arriba, pend.abajo].forEach(n => {
+      if (!n) return;
+      if (recientes.some(m => Math.abs(m.nivel - n.nivel) < 0.3*A)) return;
+      etiquetas.push({
+        txt: (n.dir === 'compra' ? '▲ COMPRA >' : '▼ VENTA <') + fmt(n.nivel),
+        yy: y(n.nivel) - 4,
+        color: n.dir === 'compra' ? '#2fbf71' : '#e05252'
+      });
+    });
+    etiquetas.sort((a, b) => a.yy - b.yy);
+    for (let i = 1; i < etiquetas.length; i++) {
+      if (etiquetas[i].yy - etiquetas[i-1].yy < 12) etiquetas[i].yy = etiquetas[i-1].yy + 12;
+    }
+    ctx.font = '10px system-ui'; ctx.textAlign = 'right';
+    etiquetas.forEach(e => { ctx.fillStyle = e.color; ctx.fillText(e.txt, W - 4, e.yy); });
+
+    // Niveles pendientes: línea gris punteada
+    [pend.arriba, pend.abajo].forEach(n => {
+      if (!n) return;
+      ctx.strokeStyle = '#c9ccd4'; ctx.lineWidth = 1; ctx.setLineDash([6,4]);
+      ctx.beginPath(); ctx.moveTo(0, y(n.nivel)); ctx.lineTo(W, y(n.nivel)); ctx.stroke();
+      ctx.setLineDash([]);
+    });
+    ctx.textAlign = 'left';
+  }
+  dibujarPrecioVivo();
+}
+
+// Niveles válidos aún no rotos: el más cercano arriba (compra si cierra arriba) y abajo (venta si cierra abajo)
+function nivelesPendientes(v, A, precio) {
+  const previas = v.slice(0, -1);
+  let arriba = null, abajo = null;
+  swingsConfirmados(v).forEach(s => {
+    const toques = previas.filter((c,j) => j !== s.idx && c.h >= s.p - 0.3*A && c.l <= s.p + 0.3*A).length;
+    const redondo = Math.abs(s.p - Math.round(s.p/25)*25) <= 0.3*A;
+    if (toques < TOQUES_MIN && !redondo) return;
+    if (s.p > precio && (!arriba || s.p < arriba.nivel)) arriba = { nivel: s.p, dir: 'compra' };
+    if (s.p < precio && (!abajo || s.p > abajo.nivel)) abajo = { nivel: s.p, dir: 'venta' };
+  });
+  return { arriba, abajo };
+}
+
+// Últimas 2 marcas en niveles distintos (evita que se amontonen en el mismo precio)
+function marcasMostrar(win, A) {
+  const todas = marcasRuptura(win, A);
+  const out = [];
+  for (let i = todas.length - 1; i >= 0 && out.length < 2; i--) {
+    const m = todas[i];
+    if (out.some(q => Math.abs(q.nivel - m.nivel) < 0.3*A)) continue;
+    out.unshift(m);
+  }
+  return out;
+}
+
+/* ---------- Línea de precio en vivo (se desliza hacia el último precio) ---------- */
+function dibujarPrecioVivo() {
+  if (pxShown == null || !escala || desp > 0) return;
+  const cv = $('chart'), ctx = cv.getContext('2d');
+  const W = cv.clientWidth, H = escala.H;
+  const PW = W - 100;
+  const y = p => H - (p - escala.min) / (escala.max - escala.min) * H;
+  const yy = y(pxShown);
+  ctx.strokeStyle = 'rgba(232,230,225,0.6)'; ctx.lineWidth = 1; ctx.setLineDash([3,3]);
+  ctx.beginPath(); ctx.moveTo(0, yy); ctx.lineTo(PW, yy); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.font = 'bold 10px system-ui'; ctx.textAlign = 'right'; ctx.fillStyle = '#e8e6e1';
+  ctx.fillText(fmt(pxShown), W - 4, yy + 12);
+  ctx.textAlign = 'left';
+}
+
+function animarPrecio(objetivo) {
+  if (pxShown == null) { pxShown = objetivo; dibujar(); return; }
+  cancelAnimationFrame(animId);
+  const paso = () => {
+    const d = objetivo - pxShown;
+    if (Math.abs(d) < 0.01) { pxShown = objetivo; dibujar(); return; }
+    pxShown += d * 0.2;
+    dibujar();
+    animId = requestAnimationFrame(paso);
+  };
+  animId = requestAnimationFrame(paso);
+}
+
+/* ---------- Fondo animado tipo red (opcional) ---------- */
+const NODOS = Array.from({length: 40}, () => ({
+  x: Math.random(), y: Math.random(),
+  vx: (Math.random() - 0.5) * 0.0005, vy: (Math.random() - 0.5) * 0.0005
+}));
+let fondoId = null, ultimoFrame = 0;
+
+function dibujarFondo() {
+  const cv = $('fondo'); if (!cv) return;
+  const ctx = cv.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  const W = cv.clientWidth, H = cv.clientHeight;
+  if (cv.width !== W * dpr || cv.height !== H * dpr) { cv.width = W * dpr; cv.height = H * dpr; }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = '#11151c'; ctx.fillRect(0, 0, W, H);
+  for (const n of NODOS) {
+    n.x += n.vx; n.y += n.vy;
+    if (n.x < 0 || n.x > 1) n.vx *= -1;
+    if (n.y < 0 || n.y > 1) n.vy *= -1;
+  }
+  ctx.lineWidth = 1;
+  for (let i = 0; i < NODOS.length; i++) {
+    for (let j = i + 1; j < NODOS.length; j++) {
+      const a = NODOS[i], b = NODOS[j];
+      const d = Math.hypot((a.x - b.x) * W, (a.y - b.y) * H);
+      if (d < 90) {
+        ctx.strokeStyle = `rgba(212,168,75,${0.18 * (1 - d / 90)})`;
+        ctx.beginPath(); ctx.moveTo(a.x * W, a.y * H); ctx.lineTo(b.x * W, b.y * H); ctx.stroke();
+      }
+    }
+  }
+  ctx.fillStyle = 'rgba(212,168,75,0.35)';
+  for (const n of NODOS) { ctx.beginPath(); ctx.arc(n.x * W, n.y * H, 1.5, 0, Math.PI * 2); ctx.fill(); }
+}
+
+function bucleFondo(t) {
+  if (t - ultimoFrame >= 50) { ultimoFrame = t; dibujarFondo(); }   // ~20 fps
+  fondoId = requestAnimationFrame(bucleFondo);
+}
+
+function activarFondo(on) {
+  cancelAnimationFrame(fondoId); fondoId = null;
+  const cv = $('fondo'); if (!cv) return;
+  cv.style.display = on ? 'block' : 'none';
+  if (on) fondoId = requestAnimationFrame(bucleFondo);
+}
+
+/* ---------- Desplazamiento del gráfico ---------- */
+function nVisible() { return cfg.tf === '1h' ? 80 : 60; }
+function iniciarArrastre(x) { arrastre = { x, desp }; }
+function moverArrastre(x) {
+  if (!arrastre) return;
+  const paso = Math.round((x - arrastre.x) / ($('chart').clientWidth / nVisible()));
+  const max = Math.max(0, candles.length - nVisible());
+  desp = Math.max(0, Math.min(max, arrastre.desp + paso));
+  dibujar();
+}
+const cvChart = $('chart');
+cvChart.addEventListener('touchstart', e => iniciarArrastre(e.touches[0].clientX), { passive: true });
+cvChart.addEventListener('touchmove', e => moverArrastre(e.touches[0].clientX), { passive: true });
+cvChart.addEventListener('touchend', () => { arrastre = null; });
+cvChart.addEventListener('mousedown', e => iniciarArrastre(e.clientX));
+window.addEventListener('mousemove', e => moverArrastre(e.clientX));
+window.addEventListener('mouseup', () => { arrastre = null; });
+cvChart.addEventListener('dblclick', () => { desp = 0; dibujar(); });
+
+/* ---------- Configuración ---------- */
+function aplicarConfigDesdeUI() {
+  cfg.mode = $('mode').value;
+  cfg.minScore = +$('minScore').value;
+  cfg.balance = +$('balance').value || 1000;
+  cfg.riskMode = $('riskMode').value;
+  cfg.risk = +$('risk').value || 10;
+  cfg.rr = +$('rr').value || 3;
+  cfg.sessionFilter = $('sessionFilter').value;
+  cfg.maxDaily = +$('maxDaily').value || 2;
+  cfg.stopMode = $('stopMode').value;
+  cfg.stopUSD = +$('stopUSD').value || 10;
+  cfg.fondo = $('chkFondo').checked;
+  cfg.apikey = $('apikey').value.trim();
+  cfg.news = $('news').checked;
+  try { localStorage.setItem('tablero_cfg', JSON.stringify(cfg)); } catch(e) {}
+}
+
+function cargarConfigEnUI() {
+  $('mode').value = cfg.mode;
+  $('minScore').value = cfg.minScore;
+  $('balance').value = cfg.balance;
+  $('riskMode').value = cfg.riskMode;
+  $('risk').value = cfg.risk;
+  $('rr').value = cfg.rr;
+  $('sessionFilter').value = cfg.sessionFilter;
+  $('maxDaily').value = cfg.maxDaily;
+  $('stopMode').value = cfg.stopMode;
+  $('stopUSD').value = cfg.stopUSD;
+  $('chkFondo').checked = cfg.fondo;
+  $('apikey').value = cfg.apikey;
+  $('news').checked = cfg.news;
+  document.querySelectorAll('[data-tf]').forEach(b => b.classList.toggle('on', b.dataset.tf === cfg.tf));
+}
+
+document.querySelectorAll('[data-tf]').forEach(b => b.onclick = () => {
+  cfg.tf = b.dataset.tf; cargarConfigEnUI();
+  try { localStorage.setItem('tablero_cfg', JSON.stringify(cfg)); } catch(e) {}
+  candles = []; lastEvalKey = ''; desp = 0; ultimaCarga = 0; cargarDatos();
+});
+$('btnCfg').onclick = () => $('panelCfg').classList.toggle('hidden');
+$('guardar').onclick = () => {
+  aplicarConfigDesdeUI(); activarFondo(cfg.fondo); $('panelCfg').classList.add('hidden'); ultimaCarga = 0;
+  cargarDatos();
+};
+window.addEventListener('resize', dibujar);
+
+cargarConfigEnUI();
+activarFondo(cfg.fondo);
+cargarDatos();
+setInterval(cargarDatos, 120000);   // cada 2 min: 720 consultas/día, dentro del cupo gratuito
+// Al volver a la página (o al abrirla desde WhatsApp), actualiza de inmediato y reinicia la animación
+document.addEventListener('visibilitychange', () => { if (!document.hidden) cargarDatos(); });
+window.addEventListener('pageshow', () => cargarDatos());
+window.addEventListener('focus', () => cargarDatos());
+</script>
+</body>
+</html>
